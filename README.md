@@ -194,7 +194,7 @@ $env:TEST_DATABASE_URL = "postgresql+pg8000://ai_coach:ai_coach_dev@localhost:54
 python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=60
 ```
 
-На Спринте 1: **86 passed**, покрытие `app` — **99,36 %** (порог 60 %);
+На Спринте 1: **87 passed**, покрытие `app` — **99,37 %** (порог 60 %);
 `validate_contract.py` и `openapi-spec-validator` — OK, `alembic check` —
 «No new upgrade operations detected». Отдельный тест
 `tests/test_contract_routes.py` сверяет реализованные маршруты и

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, "lab*", "feature/**"]
+    branches: [master, main, develop, "lab*", "feature/**"]
   pull_request:
-    branches: [main, develop]
+    branches: [master, main, develop]
   workflow_dispatch:
 
 concurrency:
@@ -28,12 +28,35 @@ jobs:
       - name: Установить зависимости проверки
         run: pip install pyyaml openapi-spec-validator
 
-      - name: Проверить контракт
+      - name: Проверить структуру OpenAPI
+        run: python -m openapi_spec_validator openapi/openapi.yaml
+
+      - name: Проверить замороженный контракт
         run: python api-tests/validate_contract.py
 
   test:
-    name: Тесты, покрытие и Swagger
+    name: Тесты и покрытие (PostgreSQL)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ai_coach
+          POSTGRES_PASSWORD: ai_coach_test
+          POSTGRES_DB: ai_coach_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ai_coach -d ai_coach_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+pg8000://ai_coach:ai_coach_test@localhost:5432/ai_coach_test
+      TEST_DATABASE_URL: postgresql+pg8000://ai_coach:ai_coach_test@localhost:5432/ai_coach_test
+      SECRET_KEY: ci-test-secret-key
+      SEED_ADMIN_PASSWORD: AdminTest123!
+      SEED_USER_PASSWORD: UserTest123!
     steps:
       - uses: actions/checkout@v4
 
@@ -46,17 +69,25 @@ jobs:
       - name: Установить зависимости
         run: pip install -r requirements.txt
 
-      - name: Запустить pytest с покрытием
-        run: python -m pytest -q --cov=app --cov-report=xml --cov-report=term-missing
+      - name: Применить миграции на чистой БД
+        run: python -m alembic upgrade head
+
+      - name: Запустить pytest с покрытием и порогом 60 %
+        run: >
+          python -m pytest -q
+          --cov=app
+          --cov-report=xml
+          --cov-report=term-missing
+          --cov-fail-under=60
 
       - name: Загрузить отчёт о покрытии
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
           path: coverage.xml
           if-no-files-found: error
 
-      # === ПУНКТ 11 МЕТОДИЧЕСКИХ УКАЗАНИЙ: Генерация файлов для Swagger ===
       - name: Сгенерировать спецификацию Swagger (OpenAPI JSON)
         run: python scripts/export_openapi.py
 
@@ -70,12 +101,12 @@ jobs:
           if-no-files-found: warn
 
   sonar:
-    name: SonarQube
+    name: SonarQube (quality gate)
     runs-on: ubuntu-latest
-    needs: [test]
-    # Шаг выполнится, только если задан токен SonarQube в Secrets
-    # (чтобы сборка не падала до момента настройки облачного SonarQube)
-    if: ${{ !cancelled() }}
+    needs: [contract, test]
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,7 +118,11 @@ jobs:
           name: coverage-report
           path: .
 
-      - name: Сканирование SonarQube
+      - name: Проверить наличие секретов SonarQube
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: echo "::warning::SONAR_TOKEN не задан — сканирование SonarQube пропущено; quality gate включится после добавления секретов репозитория."
+
+      - name: Сканирование SonarQube с ожиданием quality gate
         if: ${{ env.SONAR_TOKEN != '' }}
         uses: SonarSource/sonarqube-scan-action@v5
         env:
@@ -99,7 +134,7 @@ jobs:
             -Dsonar.qualitygate.wait=true
 
   docker:
-    name: Сборка образа
+    name: Сборка и smoke-проверка Docker
     runs-on: ubuntu-latest
     needs: [contract, test, sonar]
     steps:
@@ -108,5 +143,22 @@ jobs:
       - name: Проверить compose-файл
         run: docker compose config --quiet
 
-      - name: Собрать образ
-        run: docker build -t ai-coach-backend:ci .
+      - name: Собрать и запустить стек (api + PostgreSQL)
+        env:
+          SEED_ADMIN_PASSWORD: AdminTest123!
+          SEED_USER_PASSWORD: UserTest123!
+        run: docker compose up -d --build --wait
+
+      - name: Проверить /health, /health/db и наличие датасета
+        run: |
+          set -e
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS http://127.0.0.1:8000/health/db
+          docker compose exec -T db psql -U ai_coach -d ai_coach -tAc \
+            "SELECT count(*) FROM exercises" | grep -qx "2909"
+          docker compose exec -T db psql -U ai_coach -d ai_coach -tAc \
+            "SELECT role FROM users WHERE email = 'admin@example.com'" | grep -qx "admin"
+
+      - name: Остановить стек
+        if: always()
+        run: docker compose down -v

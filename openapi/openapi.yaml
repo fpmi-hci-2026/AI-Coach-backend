@@ -5,13 +5,19 @@ info:
   description: |
     REST API гибридной рекомендательной системы AI-фитнес-ассистента.
 
-    **Возможности:** регистрация и JWT-аутентификация, анкета, безопасная генерация
-    плана (SafetyFilter + k-NN + TemplateEngine), история, статистика, обратная
-    связь, каталог упражнений и администрирование справочников.
+    **Возможности:** регистрация и JWT-аутентификация, анкета и профиль
+    (инвентарь/ограничения), безопасная генерация плана (SafetyFilter + k-NN +
+    TemplateEngine + XAI-объяснение), замена упражнения, история, статистика,
+    обратная связь, каталог упражнений и администрирование справочников.
 
-    **Особенности контракта:**
+    **Особенности контракта (заморожен в ЛР7, Спринт 0):**
     - единый формат ошибок FastAPI: `{ "detail": ... }`;
     - пагинация `skip` / `limit` и заголовок `Content-Range`;
+    - все прикладные маршруты имеют префикс `/api`;
+    - генерация возвращает `workout_id`, а каждый элемент плана —
+      `workout_item_id` и XAI-объяснение `xai`;
+    - оценка упражнения: `rating` от 1 до 10 или `-1` («заменить/пропустить»);
+    - пароль: от 8 до 128 символов;
     - для POST/PUT приведены тела запросов и примеры ответов;
     - mock-сервер Prism использует примеры из этой спецификации.
 
@@ -34,7 +40,7 @@ tags:
   - name: Auth
     description: Регистрация, вход, профиль, восстановление доступа
   - name: Workouts
-    description: Генерация, история, статистика, обратная связь
+    description: Генерация, история, статистика, обратная связь, замена упражнений
   - name: Catalog
     description: Каталог упражнений и фасетный поиск
   - name: Admin
@@ -55,7 +61,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status]
+                required: [status, version]
                 properties:
                   status:
                     type: string
@@ -64,12 +70,39 @@ paths:
                     type: string
                     example: 1.0.0
 
+  /health/db:
+    get:
+      tags: [System]
+      operationId: healthCheckDb
+      summary: Проверка подключения к PostgreSQL
+      security: []
+      responses:
+        "200":
+          description: База данных доступна
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, database]
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  database:
+                    type: string
+                    example: ok
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/users/register:
     post:
       tags: [Auth]
       operationId: registerUser
       summary: Регистрация пользователя
-      description: Создаёт учётную запись с ролью `user`, хеширует пароль bcrypt.
+      description: |
+        Создаёт учётную запись с ролью `user`, хеширует пароль bcrypt.
+        Пароль — от 8 до 128 символов. Возвращает профиль с пустыми
+        списками инвентаря и ограничений.
       security: []
       requestBody:
         required: true
@@ -94,6 +127,11 @@ paths:
                 email: anna@example.com
                 role: user
                 level: null
+                equipment:
+                  - Body Only
+                  - Dumbbell
+                injuries:
+                  - Spine (Позвоночник)
         "400":
           $ref: "#/components/responses/BadRequest"
         "422":
@@ -148,6 +186,7 @@ paths:
       tags: [Auth]
       operationId: getCurrentUser
       summary: Профиль текущего пользователя
+      description: Возвращает данные пользователя, его уровень, инвентарь и ограничения.
       responses:
         "200":
           description: Профиль
@@ -160,9 +199,60 @@ paths:
                 name: Анна
                 email: anna@example.com
                 role: user
-                level: Intermediate
+                level: Beginner
+                equipment:
+                  - Body Only
+                  - Dumbbell
+                  - Bands
+                injuries:
+                  - Spine (Позвоночник)
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /api/users/me/profile:
+    put:
+      tags: [Auth]
+      operationId: updateProfile
+      summary: Обновить профиль (уровень, инвентарь, ограничения)
+      description: |
+        Частичное обновление профиля текущего пользователя.
+        - Поля, не переданные в запросе (или `null`), не изменяются.
+        - Пустой список `[]` очищает соответствующий список.
+        - Названия инвентаря и ограничений должны существовать в справочниках
+          (`GET /api/workouts/form-data`), иначе возвращается `400`.
+        - Изменения сохраняются в `user_equipment` / `user_injuries` и
+          применяются при следующей генерации без перезапуска сервера.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileUpdate"
+            example:
+              level: Beginner
+              equipment: [Body Only, Dumbbell, Bands]
+              injuries: [Spine (Позвоночник)]
+      responses:
+        "200":
+          description: Профиль обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserOut"
+              example:
+                id: 1
+                name: Анна
+                email: anna@example.com
+                role: user
+                level: Beginner
+                equipment: [Body Only, Dumbbell, Bands]
+                injuries: [Spine (Позвоночник)]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
 
   /api/users/password-reset:
     post:
@@ -200,6 +290,9 @@ paths:
       tags: [Auth]
       operationId: confirmPasswordReset
       summary: Подтверждение сброса пароля
+      description: |
+        Принимает одноразовый токен и новый пароль (от 8 до 128 символов).
+        Токен действует 30 минут и сгорает после использования.
       security: []
       requestBody:
         required: true
@@ -231,18 +324,63 @@ paths:
       tags: [Workouts]
       operationId: getFormData
       summary: Справочники для анкеты
+      description: |
+        Возвращает значения из БД: группы мышц (`exercises.body_part`),
+        нормализованный инвентарь (`equipment`), ограничения (`injuries`),
+        уровни и типы упражнений. Используется для анкеты, профиля и фильтров.
       security: []
       responses:
         "200":
-          description: Мышцы, инвентарь и ограничения
+          description: Мышцы, инвентарь, ограничения, уровни и типы
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/FormData"
               example:
-                muscles: [Chest, Back, Quadriceps, Hamstrings, Glutes, Core]
-                equipment: [Barbell, Body Only, Cable, Dumbbell, Machine]
-                injuries: [Knee (Колени), Shoulder (Плечи), Spine (Позвоночник)]
+                muscles:
+                  - Abdominals
+                  - Abductors
+                  - Adductors
+                  - Biceps
+                  - Calves
+                  - Chest
+                  - Forearms
+                  - Glutes
+                  - Hamstrings
+                  - Lats
+                  - Lower Back
+                  - Middle Back
+                  - Neck
+                  - Quadriceps
+                  - Shoulders
+                  - Traps
+                  - Triceps
+                equipment:
+                  - Body Only
+                  - Dumbbell
+                  - Barbell
+                  - EZ Curl Bar
+                  - Cable
+                  - Machine
+                  - Kettlebells
+                  - Bands
+                  - Medicine Ball
+                  - Exercise Ball
+                  - Foam Roll
+                  - None
+                injuries:
+                  - Knee (Колени)
+                  - Spine (Позвоночник)
+                  - Shoulder (Плечи)
+                levels: [Beginner, Intermediate, Expert]
+                types:
+                  - Cardio
+                  - Olympic Weightlifting
+                  - Plyometrics
+                  - Powerlifting
+                  - Strength
+                  - Stretching
+                  - Strongman
         "500":
           $ref: "#/components/responses/InternalServerError"
 
@@ -253,7 +391,14 @@ paths:
       summary: Сгенерировать безопасный план тренировки
       description: |
         Применяет SafetyFilter (100 % исключение противопоказанных упражнений),
-        k-NN-ранжирование и компоновку по слотам. Сохраняет тренировку в историю.
+        k-NN-ранжирование и компоновку по слотам. Сохраняет тренировку в историю
+        и возвращает `workout_id`, элементы с `workout_item_id` и XAI-объяснение
+        `xai` («почему рекомендовано»), а также сводку безопасности `safety`.
+
+        Если `equipment` не передан или `null` — используется инвентарь из
+        профиля пользователя (`PUT /api/users/me/profile`); явный пустой список
+        означает «только собственный вес» (Body Only). Аналогично `injuries`:
+        не передан/null — ограничения из профиля; `[]` — без ограничений.
       requestBody:
         required: true
         content:
@@ -274,31 +419,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/WorkoutResponse"
               example:
+                workout_id: 12
                 error: false
                 message: null
                 plan:
                   - id: 101
+                    workout_item_id: 501
                     title: Приседания с собственным весом
                     desc: Базовое упражнение для ног
                     body_part: Quadriceps
                     equipment: Body Only
+                    level: Beginner
                     type: Strength
                     slot_type: Базовое (Compound)
+                    xai: "Безопасно: Spine_Load = 0. Совпадает с целевой мышцей Quadriceps и доступным инвентарём Body Only; уровень Beginner подходит."
+                    safety_verified: true
                   - id: 102
+                    workout_item_id: 502
                     title: Ягодичный мост
                     desc: Изолирующее упражнение для ягодиц
                     body_part: Glutes
                     equipment: Body Only
+                    level: Beginner
                     type: Strength
                     slot_type: Изолирующее (Isolation)
+                    xai: "Безопасно: Spine_Load = 0. Совпадает с целевой мышцей Glutes и доступным инвентарём Body Only."
+                    safety_verified: true
                 cooldown:
                   - id: 501
+                    workout_item_id: 503
                     title: Растяжка квадрицепса
                     desc: Спокойное растяжение
                     body_part: Quadriceps
                     equipment: Body Only
+                    level: Beginner
                     type: Stretching
                     slot_type: Растяжка (Cool-down)
+                    xai: "Заминка: растяжение целевой мышцы Quadriceps, безопасно при ваших ограничениях."
+                    safety_verified: true
+                safety:
+                  applied_injuries: [Spine (Позвоночник)]
+                  blocked_flags: [Spine_Load]
+                  excluded_count: 412
+                  safety_guarantee: "0% противопоказанных упражнений в плане"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -310,10 +473,13 @@ paths:
     post:
       tags: [Workouts]
       operationId: submitFeedback
-      summary: Оценка или замена упражнения
+      summary: Оценка или пропуск упражнения
       description: |
-        Upsert по `workout_item_id`: одна оценка на элемент. Значение `rating = -1`
-        помечает элемент как пропущенный (`is_skipped = true`).
+        Upsert по `workout_item_id`: одна оценка на элемент.
+        `rating` — целое от 1 до 10 (оценка) или `-1` («заменить/пропустить»,
+        значение `0` запрещено). При `rating = -1` элемент помечается
+        `is_skipped = true`, при оценке 1–10 — `is_skipped = false`.
+        Оценивать можно только элементы собственных тренировок (иначе `403`).
       requestBody:
         required: true
         content:
@@ -321,9 +487,10 @@ paths:
             schema:
               $ref: "#/components/schemas/FeedbackCreate"
             example:
-              workout_item_id: 101
+              workout_item_id: 501
               rating: 8
               difficulty: normal
+              comment: Комфортная нагрузка
       responses:
         "200":
           description: Оценка сохранена
@@ -333,12 +500,84 @@ paths:
                 $ref: "#/components/schemas/FeedbackResult"
               example:
                 success: true
+                workout_item_id: 501
+                rating: 8
+                is_skipped: false
+                message: Оценка сохранена
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/workouts/items/{workoutItemId}/replace:
+    post:
+      tags: [Workouts]
+      operationId: replaceWorkoutItem
+      summary: Заменить упражнение в плане на безопасный аналог
+      description: |
+        Подбирает безопасную альтернативу для элемента плана с той же целевой
+        мышцей и типом слота с учётом ограничений и инвентаря пользователя,
+        обновляет `exercise_id` элемента (порядок и `slot_type` сохраняются),
+        сбрасывает `is_skipped = false` и сохраняет новое XAI-объяснение.
+        Предыдущая оценка элемента (если была) перезаписывается оценкой `-1`
+        в журнале `feedback`, чтобы старый выбор не влиял на рекомендации.
+        Если безопасных альтернатив нет — `409 Conflict`.
+        Доступно только владельцу тренировки (иначе `403`).
+      parameters:
+        - $ref: "#/components/parameters/WorkoutItemId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceWorkoutItemRequest"
+            example: {}
+      responses:
+        "200":
+          description: Упражнение заменено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplacementResponse"
+              example:
+                workout_item_id: 501
+                previous_exercise:
+                  id: 101
+                  workout_item_id: 501
+                  title: Приседания с собственным весом
+                  desc: Базовое упражнение для ног
+                  body_part: Quadriceps
+                  equipment: Body Only
+                  level: Beginner
+                  type: Strength
+                  slot_type: Базовое (Compound)
+                  xai: "Безопасно: Spine_Load = 0."
+                  safety_verified: true
+                exercise:
+                  id: 111
+                  workout_item_id: 501
+                  title: Выпады назад
+                  desc: Альтернативное базовое упражнение для ног
+                  body_part: Quadriceps
+                  equipment: Body Only
+                  level: Beginner
+                  type: Strength
+                  slot_type: Базовое (Compound)
+                  xai: "Замена: та же мышца Quadriceps, Spine_Load = 0, инвентарь Body Only."
+                  safety_verified: true
+                message: Упражнение заменено на безопасный аналог
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
 
@@ -370,9 +609,15 @@ paths:
                   level: Intermediate
                   exercises_count: 8
                   exercises:
-                    - title: Приседания с собственным весом
+                    - workout_item_id: 501
+                      exercise_id: 101
+                      title: Приседания с собственным весом
+                      rating: 8
                       skipped: false
-                    - title: Ягодичный мост
+                    - workout_item_id: 502
+                      exercise_id: 102
+                      title: Ягодичный мост
+                      rating: -1
                       skipped: true
         "401":
           $ref: "#/components/responses/Unauthorized"
@@ -413,11 +658,45 @@ paths:
         - $ref: "#/components/parameters/WorkoutId"
       responses:
         "200":
-          description: План с элементами и объяснением
+          description: План с элементами, XAI-объяснениями и сводкой безопасности
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkoutDetails"
+              example:
+                id: 12
+                date: "2026-11-02T18:30:00"
+                plan_data:
+                  duration: 45
+                  target_muscles: [Quadriceps, Glutes]
+                  user_level_str: Intermediate
+                  equipment: [Body Only, Dumbbell]
+                  injuries: [Spine (Позвоночник)]
+                safety:
+                  applied_injuries: [Spine (Позвоночник)]
+                  blocked_flags: [Spine_Load]
+                  excluded_count: 412
+                  safety_guarantee: "0% противопоказанных упражнений в плане"
+                items:
+                  - workout_item_id: 501
+                    order: 1
+                    slot_type: Базовое (Compound)
+                    is_skipped: false
+                    rating: 8
+                    xai: "Безопасно: Spine_Load = 0. Совпадает с целевой мышцей Quadriceps и инвентарём Body Only."
+                    exercise:
+                      id: 101
+                      title: Приседания с собственным весом
+                      desc: Базовое упражнение для ног
+                      body_part: Quadriceps
+                      equipment: Body Only
+                      level: Beginner
+                      type: Strength
+                      is_compound: 1
+                      features:
+                        Spine_Load: 0
+                        Knee_Load: 1
+                        Overhead_Mvmt: 0
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -740,6 +1019,136 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/admin/equipment:
+    get:
+      tags: [Admin]
+      operationId: listEquipment
+      summary: Список инвентаря
+      description: Требуется роль `admin`.
+      parameters:
+        - $ref: "#/components/parameters/Skip"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список инвентаря
+          headers:
+            Content-Range:
+              $ref: "#/components/headers/ContentRange"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Equipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Admin]
+      operationId: createEquipment
+      summary: Создать единицу инвентаря
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EquipmentInput"
+            example:
+              name: TRX
+              word: TRX
+      responses:
+        "201":
+          description: Инвентарь создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Equipment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/admin/equipment/{equipmentId}:
+    get:
+      tags: [Admin]
+      operationId: getEquipment
+      summary: Получить единицу инвентаря
+      parameters:
+        - $ref: "#/components/parameters/EquipmentId"
+      responses:
+        "200":
+          description: Инвентарь
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Equipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Admin]
+      operationId: updateEquipment
+      summary: Изменить единицу инвентаря
+      parameters:
+        - $ref: "#/components/parameters/EquipmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EquipmentInput"
+            example:
+              name: TRX
+              word: TRX
+      responses:
+        "200":
+          description: Инвентарь обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Equipment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+    delete:
+      tags: [Admin]
+      operationId: deleteEquipment
+      summary: Удалить единицу инвентаря
+      parameters:
+        - $ref: "#/components/parameters/EquipmentId"
+      responses:
+        "200":
+          description: Удалено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /api/admin/settings:
     get:
       tags: [Admin]
@@ -793,6 +1202,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
 
@@ -848,6 +1259,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
     delete:
@@ -869,6 +1282,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /api/admin/users:
     get:
@@ -1081,6 +1496,14 @@ components:
       schema:
         type: integer
         minimum: 1
+    WorkoutItemId:
+      name: workoutItemId
+      in: path
+      required: true
+      description: Идентификатор элемента плана (`workout_items.id`)
+      schema:
+        type: integer
+        minimum: 1
     ExerciseId:
       name: exerciseId
       in: path
@@ -1097,6 +1520,13 @@ components:
         minimum: 1
     InjuryId:
       name: injuryId
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    EquipmentId:
+      name: equipmentId
       in: path
       required: true
       schema:
@@ -1120,7 +1550,7 @@ components:
       name: q
       in: query
       required: false
-      description: Подстрока названия упражнения
+      description: Подстрока названия упражнения (без учёта регистра)
       schema:
         type: string
         maxLength: 100
@@ -1215,13 +1645,13 @@ components:
           example:
             detail: Ресурс не найден
     Conflict:
-      description: Конфликт состояния (дубликат)
+      description: Конфликт состояния (дубликат или отсутствие подходящего варианта)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
           example:
-            detail: This word already exists
+            detail: Нет безопасной альтернативы для замены упражнения
     UnprocessableEntity:
       description: Ошибка валидации
       content:
@@ -1231,8 +1661,8 @@ components:
           example:
             detail:
               - loc: [body, duration]
-                msg: ensure this value is greater than or equal to 30
-                type: value_error.number.not_ge
+                msg: Input should be greater than or equal to 30
+                type: greater_than_equal
     TooManyRequests:
       description: Превышен лимит запросов
       content:
@@ -1320,7 +1750,7 @@ components:
           example: Password123!
     UserOut:
       type: object
-      required: [id, name, email, role]
+      required: [id, name, email, role, level, equipment, injuries]
       properties:
         id:
           type: integer
@@ -1341,6 +1771,41 @@ components:
           nullable: true
           enum: [Beginner, Intermediate, Expert, null]
           example: Intermediate
+        equipment:
+          type: array
+          description: Названия инвентаря из профиля пользователя
+          items:
+            type: string
+          example: [Body Only, Dumbbell]
+        injuries:
+          type: array
+          description: Названия медицинских ограничений из профиля пользователя
+          items:
+            type: string
+          example: [Spine (Позвоночник)]
+    ProfileUpdate:
+      type: object
+      description: |
+        Частичное обновление профиля. Непереданные/null поля не меняются;
+        пустой список очищает список.
+      properties:
+        level:
+          type: string
+          nullable: true
+          enum: [Beginner, Intermediate, Expert, null]
+          example: Beginner
+        equipment:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Body Only, Dumbbell, Bands]
+        injuries:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Spine (Позвоночник)]
     UserRoleUpdate:
       type: object
       required: [role]
@@ -1384,23 +1849,38 @@ components:
 
     FormData:
       type: object
-      required: [muscles, equipment, injuries]
+      required: [muscles, equipment, injuries, levels, types]
       properties:
         muscles:
           type: array
+          description: Группы мышц (уникальные значения exercises.body_part)
           items:
             type: string
-          example: [Chest, Back, Quadriceps, Hamstrings, Glutes, Core]
+          example: [Chest, Quadriceps, Glutes, Abdominals]
         equipment:
           type: array
+          description: Нормализованный справочник инвентаря
           items:
             type: string
-          example: [Barbell, Body Only, Cable, Dumbbell, Machine]
+          example: [Body Only, Dumbbell, Barbell, EZ Curl Bar]
         injuries:
           type: array
+          description: Названия ограничений из справочника injuries
           items:
             type: string
           example: [Knee (Колени), Shoulder (Плечи), Spine (Позвоночник)]
+        levels:
+          type: array
+          items:
+            type: string
+            enum: [Beginner, Intermediate, Expert]
+          example: [Beginner, Intermediate, Expert]
+        types:
+          type: array
+          description: Типы упражнений (уникальные значения exercises.type)
+          items:
+            type: string
+          example: [Strength, Cardio, Stretching]
 
     GenerateWorkoutRequest:
       type: object
@@ -1424,23 +1904,46 @@ components:
           example: Intermediate
         equipment:
           type: array
+          nullable: true
+          description: |
+            Доступный инвентарь. Если не передан/null — берётся из профиля
+            пользователя; пустой список — только собственный вес (Body Only).
           items:
             type: string
-          default: []
           example: [Body Only, Dumbbell]
         injuries:
           type: array
+          nullable: true
+          description: |
+            Ограничения. Если не передано/null — берутся из профиля пользователя;
+            пустой список — без ограничений.
           items:
             type: string
-          default: []
           example: [Spine (Позвоночник)]
-    ExerciseOut:
+
+    WorkoutExercise:
       type: object
-      required: [id, title, body_part, equipment, type, slot_type]
+      required:
+        - id
+        - workout_item_id
+        - title
+        - desc
+        - body_part
+        - equipment
+        - level
+        - type
+        - slot_type
+        - xai
+        - safety_verified
       properties:
         id:
           type: integer
+          description: Идентификатор упражнения (exercises.id)
           example: 101
+        workout_item_id:
+          type: integer
+          description: Идентификатор элемента плана (workout_items.id) для feedback/replace
+          example: 501
         title:
           type: string
           example: Приседания с собственным весом
@@ -1454,16 +1957,54 @@ components:
         equipment:
           type: string
           example: Body Only
+        level:
+          type: string
+          enum: [Beginner, Intermediate, Expert]
+          example: Beginner
         type:
           type: string
           example: Strength
         slot_type:
           type: string
           example: Базовое (Compound)
+        xai:
+          type: string
+          description: Объяснение «почему рекомендовано» (XAI)
+          example: "Безопасно: Spine_Load = 0. Совпадает с целевой мышцей Quadriceps и инвентарём Body Only."
+        safety_verified:
+          type: boolean
+          description: Подтверждение, что упражнение прошло SafetyFilter
+          example: true
+
+    SafetySummary:
+      type: object
+      required: [applied_injuries, blocked_flags, excluded_count, safety_guarantee]
+      properties:
+        applied_injuries:
+          type: array
+          items:
+            type: string
+          example: [Spine (Позвоночник)]
+        blocked_flags:
+          type: array
+          items:
+            type: string
+          example: [Spine_Load]
+        excluded_count:
+          type: integer
+          example: 412
+        safety_guarantee:
+          type: string
+          example: "0% противопоказанных упражнений в плане"
+
     WorkoutResponse:
       type: object
-      required: [error, plan, cooldown]
+      required: [workout_id, error, message, plan, cooldown, safety]
       properties:
+        workout_id:
+          type: integer
+          description: Идентификатор сохранённой тренировки (workout_history.id)
+          example: 12
         error:
           type: boolean
           example: false
@@ -1474,14 +2015,51 @@ components:
         plan:
           type: array
           items:
-            $ref: "#/components/schemas/ExerciseOut"
+            $ref: "#/components/schemas/WorkoutExercise"
         cooldown:
           type: array
           items:
-            $ref: "#/components/schemas/ExerciseOut"
+            $ref: "#/components/schemas/WorkoutExercise"
+        safety:
+          $ref: "#/components/schemas/SafetySummary"
+
+    WorkoutItemDetails:
+      type: object
+      required:
+        - workout_item_id
+        - order
+        - slot_type
+        - is_skipped
+        - rating
+        - xai
+        - exercise
+      properties:
+        workout_item_id:
+          type: integer
+          example: 501
+        order:
+          type: integer
+          example: 1
+        slot_type:
+          type: string
+          example: Базовое (Compound)
+        is_skipped:
+          type: boolean
+          example: false
+        rating:
+          type: integer
+          nullable: true
+          description: Текущая оценка элемента (1–10 или −1), null — не оценён
+          example: 8
+        xai:
+          type: string
+          example: "Безопасно: Spine_Load = 0. Совпадает с целевой мышцей Quadriceps."
+        exercise:
+          $ref: "#/components/schemas/Exercise"
+
     WorkoutDetails:
       type: object
-      required: [id, date, plan_data, items]
+      required: [id, date, plan_data, safety, items]
       properties:
         id:
           type: integer
@@ -1497,26 +2075,12 @@ components:
             duration: 45
             target_muscles: [Quadriceps, Glutes]
             user_level_str: Intermediate
+        safety:
+          $ref: "#/components/schemas/SafetySummary"
         items:
           type: array
           items:
-            type: object
-            required: [id, order, slot_type, is_skipped, exercise]
-            properties:
-              id:
-                type: integer
-                example: 101
-              order:
-                type: integer
-                example: 1
-              slot_type:
-                type: string
-                example: Базовое (Compound)
-              is_skipped:
-                type: boolean
-                example: false
-              exercise:
-                $ref: "#/components/schemas/Exercise"
+            $ref: "#/components/schemas/WorkoutItemDetails"
 
     FeedbackCreate:
       type: object
@@ -1525,25 +2089,79 @@ components:
         workout_item_id:
           type: integer
           minimum: 1
-          example: 101
+          example: 501
         rating:
-          type: integer
-          minimum: -1
-          maximum: 10
-          description: 1–10 — оценка, −1 — заменить/пропустить
+          description: 1–10 — оценка, −1 — заменить/пропустить; 0 запрещено
+          oneOf:
+            - type: integer
+              enum: [-1]
+            - type: integer
+              minimum: 1
+              maximum: 10
           example: 8
         difficulty:
           type: string
           nullable: true
           enum: [easy, normal, hard, null]
           example: normal
+        comment:
+          type: string
+          nullable: true
+          maxLength: 1000
+          example: Комфортная нагрузка
     FeedbackResult:
       type: object
-      required: [success]
+      required: [success, workout_item_id, rating, is_skipped, message]
       properties:
         success:
           type: boolean
           example: true
+        workout_item_id:
+          type: integer
+          example: 501
+        rating:
+          type: integer
+          example: 8
+        is_skipped:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Оценка сохранена
+
+    ReplaceWorkoutItemRequest:
+      type: object
+      description: |
+        Необязательные переопределения условий подбора замены. Если поля
+        не переданы/null — используются инвентарь и ограничения из профиля.
+      properties:
+        equipment:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Body Only, Dumbbell]
+        injuries:
+          type: array
+          nullable: true
+          items:
+            type: string
+          example: [Spine (Позвоночник)]
+    ReplacementResponse:
+      type: object
+      required: [workout_item_id, previous_exercise, exercise, message]
+      properties:
+        workout_item_id:
+          type: integer
+          example: 501
+        previous_exercise:
+          $ref: "#/components/schemas/WorkoutExercise"
+        exercise:
+          $ref: "#/components/schemas/WorkoutExercise"
+        message:
+          type: string
+          example: Упражнение заменено на безопасный аналог
+
     WorkoutHistoryEntry:
       type: object
       required: [id, date, exercises_count, exercises]
@@ -1573,11 +2191,22 @@ components:
           type: array
           items:
             type: object
-            required: [title, skipped]
+            required: [workout_item_id, exercise_id, title, rating, skipped]
             properties:
+              workout_item_id:
+                type: integer
+                example: 501
+              exercise_id:
+                type: integer
+                example: 101
               title:
                 type: string
                 example: Приседания с собственным весом
+              rating:
+                type: integer
+                nullable: true
+                description: Оценка 1–10, −1 (пропущено) или null
+                example: 8
               skipped:
                 type: boolean
                 example: false
@@ -1656,6 +2285,7 @@ components:
       properties:
         word:
           type: string
+          minLength: 1
           maxLength: 100
           example: tempo
         difficulty_mod:
@@ -1679,10 +2309,12 @@ components:
       properties:
         name:
           type: string
+          minLength: 1
           maxLength: 100
           example: Кифоз
         word:
           type: string
+          minLength: 1
           maxLength: 100
           example: Spine_Load
     Injury:
@@ -1695,12 +2327,37 @@ components:
               type: integer
               example: 1
 
+    EquipmentInput:
+      type: object
+      required: [name, word]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: TRX
+        word:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: TRX
+    Equipment:
+      allOf:
+        - $ref: "#/components/schemas/EquipmentInput"
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: integer
+              example: 13
+
     SystemSettingsInput:
       type: object
       required: [name, weight_body, weight_equip, weight_level, is_active]
       properties:
         name:
           type: string
+          minLength: 1
           maxLength: 100
           example: Профиль для зала
         weight_body:

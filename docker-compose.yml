@@ -10,10 +10,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-ai_coach}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
-      - ./db/002_seed.sql:/docker-entrypoint-initdb.d/002_seed.sql:ro
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test:
         [
@@ -33,7 +31,18 @@ services:
     container_name: ai-coach-backend
     environment:
       PYTHONUNBUFFERED: "1"
+      APP_ENV: ${APP_ENV:-local}
       DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-ai_coach}:${POSTGRES_PASSWORD:-ai_coach_dev}@db:5432/${POSTGRES_DB:-ai_coach}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:8081,http://localhost:19006}
+      # Миграции Alembic, seed справочников и импорт датасета при старте контейнера.
+      RUN_MIGRATIONS: "true"
+      RUN_SEED: "true"
+      IMPORT_DATASET: "true"
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@example.com}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_USER_EMAIL: ${SEED_USER_EMAIL:-user@example.com}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-}
     ports:
       - "8000:8000"
     depends_on:
@@ -50,7 +59,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 20s
     restart: unless-stopped
 
 volumes:

@@ -259,6 +259,14 @@ def test_exercises_filters_match_database(client, session_factory) -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_cors_exposes_content_range_for_web_origin(client) -> None:
+    response = client.get("/api/exercises", headers={"Origin": "http://localhost:3000"})
+
+    assert response.status_code == 200
+    assert response.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    assert "Content-Range" in response.headers.get("access-control-expose-headers", "")
+
+
 def test_exercise_card_and_not_found(client) -> None:
     first = client.get("/api/exercises", params={"limit": 1}).json()[0]
 

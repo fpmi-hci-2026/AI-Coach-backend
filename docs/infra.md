@@ -160,8 +160,8 @@ seed и импорт датасета.
 - `python api-tests/validate_contract.py` — `paths=31 operations=44`,
   замороженные правила без ошибок;
 - `python -m openapi_spec_validator openapi/openapi.yaml` — OK;
-- `python -m pytest -q --cov=app --cov-fail-under=60` — 86 passed, покрытие
-  `app` 99,36 % (на временном PostgreSQL 17, порт 55432);
+- `python -m pytest -q --cov=app --cov-fail-under=60` — 87 passed, покрытие
+  `app` 99,37 % (на временном PostgreSQL 17, порт 55432);
 - `python -m alembic check` — «No new upgrade operations detected»;
 - новые таблицы/миграции в Спринте 1 не требовались (использованы
   существующие `users`, `equipment`, `injuries`, `user_equipment`,

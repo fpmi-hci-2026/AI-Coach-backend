@@ -14,6 +14,14 @@ services:
         generateValue: true
       - key: PYTHONUNBUFFERED
         value: "1"
+      # production: токены сброса пароля не пишутся в серверный лог.
+      - key: APP_ENV
+        value: "production"
+      # Лимит частоты запросов на /api/users/* (in-process, без Redis).
+      - key: RATE_LIMIT_MAX_REQUESTS
+        value: "20"
+      - key: RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
       # При старте контейнера: alembic upgrade head → seed → импорт CSV → uvicorn.
       - key: RUN_MIGRATIONS
         value: "true"

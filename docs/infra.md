@@ -1,14 +1,20 @@
 # Инфраструктура AI Coach Backend
 
 Документ описывает контейнерное окружение, CI/CD и публикацию бэкенда.
-Актуализировано в ЛР7 (Спринт 0): добавлены Alembic-миграции, PostgreSQL,
-seed/импорт датасета и исправленный CI.
+Актуализировано в ЛР7 (Спринт 1): добавлены auth/JWT/профиль/сброс пароля,
+rate limiting, `form-data` и каталог упражнений, тесты и инструкция по Render.
 
 ## Состав репозитория
 
 | Путь | Назначение |
 | ---- | ---------- |
-| `app/` | FastAPI-приложение (config, db, models, api) |
+| `app/` | FastAPI-приложение (config, db, models, schemas, services, api) |
+| `app/api/users.py` | регистрация, вход (JWT), `me`, профиль, восстановление пароля |
+| `app/api/workouts.py` | `GET /api/workouts/form-data` |
+| `app/api/exercises.py` | `GET /api/exercises`, `GET /api/exercises/{exerciseId}` |
+| `app/api/deps.py` | `get_current_user`, `require_admin` |
+| `app/core/rate_limit.py` | in-process лимитер `/api/users/*` (429) |
+| `app/schemas/`, `app/services/` | Pydantic-схемы и бизнес-логика |
 | `alembic/` | миграции Alembic (`0001_initial_schema` — 14 таблиц) |
 | `scripts/` | `import_csv.py`, `seed_db.py`, `docker_entrypoint.py`, `export_openapi.py` |
 | `data/` | `Dataset_features.csv` (2909 упражнений) |
@@ -100,6 +106,24 @@ Job `docker` зависит от `contract`, `test` и `sonar`: если кон�
 не добавлен, шаг сканирования пропускается с предупреждением в логе job
 `sonar`; после добавления секретов quality gate блокирует сборку.
 
+## Переменные окружения Спринта 1
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `APP_ENV` | `local` | `production`/`prod` отключает запись токена сброса пароля в лог сервера |
+| `SECRET_KEY` | `change-me-in-production` | подпись JWT HS256 (обязательно заменить в production) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` | срок JWT (7 дней) |
+| `RESET_TOKEN_TTL_MINUTES` | `30` | срок одноразового токена сброса пароля |
+| `RATE_LIMIT_ENABLED` | `true` | включить in-process лимитер `/api/users/*` |
+| `RATE_LIMIT_MAX_REQUESTS` | `20` | запросов на IP+путь за окно |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | размер окна в секундах |
+| `CORS_ORIGINS` | локальные origin | список origin через запятую (включает продовый домен web) |
+
+Доставка писем для сброса пароля в объём ЛР7 не входит: в local/dev сырой
+токен пишется в лог сервера (`app.services.users`) и не возвращается в
+HTTP-ответе; при `APP_ENV=production` токен не логируется. В БД хранится
+только SHA-256-хеш токена.
+
 ## Публикация и деплой
 
 `release.yml` запускается по тегу `v*`: собирает образ и публикует его в
@@ -109,5 +133,36 @@ Job `docker` зависит от `contract`, `test` и `sonar`: если кон�
 `render.yaml` описывает web-сервис (runtime: Docker, plan: free,
 healthcheck: `/health`). Переменные `DATABASE_URL`, `SEED_*_PASSWORD`,
 `SEED_*_EMAIL`, `CORS_ORIGINS` задаются в панели Render (`sync: false`),
-`SECRET_KEY` генерируется Render (`generateValue: true`). При старте
-контейнер сам применяет миграции, seed и импорт датасета.
+`SECRET_KEY` генерируется Render (`generateValue: true`), `APP_ENV=production`
+и `RATE_LIMIT_*` заданы явно. При старте контейнер сам применяет миграции,
+seed и импорт датасета.
+
+### Как задеплоить на Render (действия пользователя)
+
+Локально облачный деплой не выполнялся: нужны аккаунт Render и секретные
+переменные. Пошагово:
+
+1. **New → Blueprint** → выбрать `fpmi-hci-2026/AI-Coach-backend`, Render
+   прочитает `render.yaml`.
+2. Создать PostgreSQL в Render и прописать его External Database URL в
+   `DATABASE_URL` сервиса, заменив `postgresql://` на `postgresql+pg8000://`.
+3. Задать `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL`,
+   `SEED_USER_PASSWORD`, `CORS_ORIGINS` (локальные origin + домен web после
+   его деплоя). `SECRET_KEY` генерируется Render.
+4. Дождаться деплоя и проверить:
+   `GET https://<service>.onrender.com/health`,
+   `GET /health/db`, `GET /api/workouts/form-data`, `GET /docs`.
+5. Передать публичный URL роли B (для `NEXT_PUBLIC_API_URL`) и после деплоя
+   web добавить его домен в `CORS_ORIGINS`, затем передеплоить backend.
+
+## Дополнительные проверки Спринта 1
+
+- `python api-tests/validate_contract.py` — `paths=31 operations=44`,
+  замороженные правила без ошибок;
+- `python -m openapi_spec_validator openapi/openapi.yaml` — OK;
+- `python -m pytest -q --cov=app --cov-fail-under=60` — 86 passed, покрытие
+  `app` 99,36 % (на временном PostgreSQL 17, порт 55432);
+- `python -m alembic check` — «No new upgrade operations detected»;
+- новые таблицы/миграции в Спринте 1 не требовались (использованы
+  существующие `users`, `equipment`, `injuries`, `user_equipment`,
+  `user_injuries`, `exercises`, `password_reset_tokens`).

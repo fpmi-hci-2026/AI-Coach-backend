@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -12,6 +14,13 @@ from app.api.workouts import router as workouts_router
 from app.core.config import get_settings
 
 settings = get_settings()
+
+# Логи приложения (в т.ч. токен сброса пароля в local/dev) идут в stderr рядом
+# с логами Uvicorn. Уровень задаётся LOG_LEVEL; в production токен не логируется.
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format="%(levelname)s %(name)s: %(message)s",
+)
 
 app = FastAPI(
     title="AI Coach API",

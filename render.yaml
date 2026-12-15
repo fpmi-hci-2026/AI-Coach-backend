@@ -10,5 +10,24 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: SECRET_KEY
+        generateValue: true
       - key: PYTHONUNBUFFERED
         value: "1"
+      # При старте контейнера: alembic upgrade head → seed → импорт CSV → uvicorn.
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: RUN_SEED
+        value: "true"
+      - key: IMPORT_DATASET
+        value: "true"
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false
+      - key: SEED_USER_EMAIL
+        sync: false
+      - key: SEED_USER_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

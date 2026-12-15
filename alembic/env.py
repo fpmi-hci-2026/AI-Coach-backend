@@ -14,7 +14,9 @@ import app.models  # noqa: F401  # регистрирует все 14 модел
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: не отключаем логгеры приложения
+    # (например, app.services.users), если они уже созданы до запуска Alembic.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # URL берётся из alembic.ini, если он задан программно (например, в тестах),
 # иначе — из настроек приложения (DATABASE_URL / .env).

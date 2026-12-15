@@ -162,7 +162,7 @@ CREATE TABLE feedback (
         FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT fk_feedback_workout_item
         FOREIGN KEY (workout_item_id) REFERENCES workout_items (id) ON DELETE CASCADE,
-    CONSTRAINT ck_feedback_rating CHECK (rating BETWEEN -1 AND 10)
+    CONSTRAINT ck_feedback_rating CHECK (rating = -1 OR (rating BETWEEN 1 AND 10))
 );
 
 COMMENT ON TABLE feedback IS 'Одна оценка на элемент плана; rating = -1 означает «заменить»';

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 дней
     reset_token_ttl_minutes: int = 30
 
+    # --- Ограничение частоты запросов (in-process, без Redis) ---
+    rate_limit_enabled: bool = True
+    rate_limit_max_requests: int = 20
+    rate_limit_window_seconds: int = 60
+
     # --- CORS (через запятую) ---
     cors_origins: str = (
         "http://localhost:3000,"

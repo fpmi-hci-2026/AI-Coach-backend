@@ -22,6 +22,7 @@ TEST_DATABASE_URL = (
 )
 # Приложение и Alembic читают DATABASE_URL через Settings; направляем их на тестовую БД.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("SECRET_KEY", "test-secret-key")
 os.environ.setdefault("SEED_ADMIN_PASSWORD", "AdminTest123!")
 os.environ.setdefault("SEED_USER_PASSWORD", "UserTest123!")
@@ -89,3 +90,13 @@ def client(prepared_db):
 
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    """Сбрасывает in-process лимитер между тестами, чтобы тесты не влияли друг на друга."""
+    from app.core.rate_limit import user_rate_limiter
+
+    user_rate_limiter.reset()
+    yield
+    user_rate_limiter.reset()

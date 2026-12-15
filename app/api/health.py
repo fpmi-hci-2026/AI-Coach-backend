@@ -14,7 +14,11 @@ APP_VERSION = "1.0.0"
 router = APIRouter(tags=["service"])
 
 
-@router.get("/health", summary="Проверка живости сервиса")
+@router.get(
+    "/health",
+    operation_id="healthCheck",
+    summary="Проверка живости сервиса",
+)
 def health() -> dict[str, str]:
     """Возвращает признак того, что приложение запущено и отвечает (без обращения к БД)."""
     return {"status": "ok", "version": APP_VERSION}
@@ -22,6 +26,7 @@ def health() -> dict[str, str]:
 
 @router.get(
     "/health/db",
+    operation_id="healthCheckDb",
     summary="Проверка подключения к PostgreSQL",
     responses={
         200: {"description": "База данных доступна"},

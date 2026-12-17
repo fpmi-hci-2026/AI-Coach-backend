@@ -1,12 +1,12 @@
 # AI Coach Backend
 
 Бэкенд AI-фитнес-ассистента (FastAPI + PostgreSQL 16 + SQLAlchemy 2 + Alembic).
-Текущее состояние (ЛР7, Спринт 1): настроены конфигурация, подключение к БД,
+Текущее состояние (ЛР7): настроены конфигурация, подключение к БД,
 ORM-модели 14 таблиц, Alembic-миграции, seed справочников и тестовых
 пользователей, импорт каталога из 2909 упражнений, замороженный контракт
 OpenAPI, CI с PostgreSQL, тестами, покрытием и SonarQube.
 
-**Реализованные API-операции Спринта 1:**
+**Реализованные API-операции:**
 `POST /api/users/register`, `POST /api/users/login`, `GET /api/users/me`,
 `PUT /api/users/me/profile`, `POST /api/users/password-reset`,
 `POST /api/users/password-reset/confirm`, `GET /api/workouts/form-data`,
@@ -106,7 +106,7 @@ Swagger UI доступен по адресу <http://127.0.0.1:8000/docs>.
 Флаги: `--if-empty` (пропустить, если каталог уже заполнен), `--skip-invalid`
 (пропускать ошибки с отчётом), `--csv <path>`, `--database-url <url>`.
 
-## Реализованные эндпоинты Спринта 1
+## Реализованные эндпоинты
 
 Все ответы/ошибки — в формате FastAPI `{ "detail": ... }`. Подробные схемы —
 в [`openapi/openapi.yaml`](openapi/openapi.yaml).
@@ -182,7 +182,7 @@ CORS уже отдаёт этот заголовок браузеру через
   сброса пишется в лог сервера (`app.services.users`) и **не возвращается** в
   HTTP-ответе; при `APP_ENV=production` токен в лог не пишется.
 - Административные маршруты `/api/admin/*` и остальные операции контракта —
-  Спринт 2; зависимость `require_admin` уже реализована и покрыта тестами.
+  будут реализованы в рамках ЛР8; зависимость `require_admin` уже реализована и покрыта тестами.
 
 ## Тесты
 
@@ -194,7 +194,7 @@ $env:TEST_DATABASE_URL = "postgresql+pg8000://ai_coach:ai_coach_dev@localhost:54
 python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=60
 ```
 
-На Спринте 1: **87 passed**, покрытие `app` — **99,37 %** (порог 60 %);
+По состоянию на завершение ЛР7: **87 passed**, покрытие `app` — **99,37 %** (порог 60 %);
 `validate_contract.py` и `openapi-spec-validator` — OK, `alembic check` —
 «No new upgrade operations detected». Отдельный тест
 `tests/test_contract_routes.py` сверяет реализованные маршруты и
@@ -252,12 +252,12 @@ healthcheck `/health`, `autoDeploy: true`). Для реального облач
 4. Задеплоить; при старте контейнер сам выполнит миграции, seed и импорт
    2909 упражнений. Проверить `https://<service>.onrender.com/health`,
    `/health/db`, `/api/workouts/form-data` и `/docs`.
-5. После появления URL backend передать его роли B для `NEXT_PUBLIC_API_URL`
+5. После появления URL backend передать его для `NEXT_PUBLIC_API_URL`
    web, а после деплоя web добавить домен web в `CORS_ORIGINS` backend.
 
 Секреты в репозиторий не коммитятся.
 
-## Контракт API (заморожен в Спринте 0)
+## Контракт API
 
 - все прикладные маршруты — под `/api`; служебные — `/health`, `/health/db`;
 - `POST /api/workouts/generate` возвращает `workout_id`, элементы с
@@ -270,7 +270,7 @@ healthcheck `/health`, `autoDeploy: true`). Для реального облач
 - пароль — от 8 до 128 символов.
 
 Подробности и примеры — в [`openapi/openapi.yaml`](openapi/openapi.yaml).
-Спринт 1 реализован строго по контракту, `openapi.yaml` не изменялся.
+Реализованная часть выполнена строго по контракту, `openapi.yaml` не изменялся.
 
 ## Документация
 

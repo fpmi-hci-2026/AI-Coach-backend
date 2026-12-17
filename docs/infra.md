@@ -1,7 +1,7 @@
 # Инфраструктура AI Coach Backend
 
 Документ описывает контейнерное окружение, CI/CD и публикацию бэкенда.
-Актуализировано в ЛР7 (Спринт 1): добавлены auth/JWT/профиль/сброс пароля,
+Актуализировано в ЛР7: добавлены auth/JWT/профиль/сброс пароля,
 rate limiting, `form-data` и каталог упражнений, тесты и инструкция по Render.
 
 ## Состав репозитория
@@ -106,7 +106,7 @@ Job `docker` зависит от `contract`, `test` и `sonar`: если кон�
 не добавлен, шаг сканирования пропускается с предупреждением в логе job
 `sonar`; после добавления секретов quality gate блокирует сборку.
 
-## Переменные окружения Спринта 1
+## Переменные окружения
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
@@ -152,10 +152,10 @@ seed и импорт датасета.
 4. Дождаться деплоя и проверить:
    `GET https://<service>.onrender.com/health`,
    `GET /health/db`, `GET /api/workouts/form-data`, `GET /docs`.
-5. Передать публичный URL роли B (для `NEXT_PUBLIC_API_URL`) и после деплоя
+5. Передать публичный URL backend (для `NEXT_PUBLIC_API_URL`) и после деплоя
    web добавить его домен в `CORS_ORIGINS`, затем передеплоить backend.
 
-## Дополнительные проверки Спринта 1
+## Дополнительные проверки
 
 - `python api-tests/validate_contract.py` — `paths=31 operations=44`,
   замороженные правила без ошибок;
@@ -163,6 +163,6 @@ seed и импорт датасета.
 - `python -m pytest -q --cov=app --cov-fail-under=60` — 87 passed, покрытие
   `app` 99,37 % (на временном PostgreSQL 17, порт 55432);
 - `python -m alembic check` — «No new upgrade operations detected»;
-- новые таблицы/миграции в Спринте 1 не требовались (использованы
+- новые таблицы/миграции в рамках ЛР7 не требовались (использованы
   существующие `users`, `equipment`, `injuries`, `user_equipment`,
   `user_injuries`, `exercises`, `password_reset_tokens`).

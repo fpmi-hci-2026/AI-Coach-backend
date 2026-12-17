@@ -19,7 +19,7 @@ SPEC_PATH = ROOT / "openapi" / "openapi.yaml"
 # Публичные служебные маршруты вне префикса /api.
 ALLOWED_NON_API_PATHS = {"/health", "/health/db"}
 
-# Ключевые договорённости заморозки контракта (ЛР7, Спринт 0).
+# Ключевые договорённости заморозки контракта (ЛР7).
 FROZEN_OPERATION_IDS = {
     "healthCheck",
     "healthCheckDb",

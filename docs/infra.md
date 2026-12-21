@@ -2,8 +2,8 @@
 
 Документ описывает контейнерное окружение, CI/CD и публикацию бэкенда.
 Актуализировано в ЛР8: добавлены workouts/admin API, MCP-сервер на PostgreSQL,
-169 тестов (покрытие 97,24 %), сервис `mcp` в Docker Compose и развязка
-Docker smoke от отложенного SonarQube.
+169 тестов (покрытие 97,24 %), сервис `mcp` в Docker Compose и запуск
+Docker smoke независимо от статуса SonarQube при отсутствии секретов.
 
 ## Состав репозитория
 
@@ -93,9 +93,9 @@ volume `pgdata`.
 | `sonar` | `SonarSource/sonarqube-scan-action@v5`, `-Dsonar.qualitygate.wait=true` |
 | `docker` | `docker compose config`, `docker compose up -d --build --wait` (api+db+mcp), проверка `/health`, `/health/db`, 2909 упражнений и администратора, остановка стека |
 
-Job `docker` зависит от `contract` и `test`. Job `sonar` остаётся в пайплайне,
-но временно не блокирует Docker smoke, пока SonarQube отложен (нет секретов).
-При наличии `SONAR_TOKEN`/`SONAR_HOST_URL` сканирование выполняется с
+Job `docker` зависит от `contract` и `test`; job `sonar` остаётся в пайплайне
+и не блокирует Docker smoke при отсутствии секретов. При наличии
+`SONAR_TOKEN`/`SONAR_HOST_URL` сканирование выполняется с
 `sonar.qualitygate.wait=true`; **quality gate не считается подтверждённым,
 пока секреты не заданы**.
 

@@ -352,11 +352,11 @@ API-контейнер выполняет `alembic upgrade head`, `scripts/seed_
 4. `docker` — `docker compose config`, сборка и запуск стека (`api`, `db`, `mcp`),
    проверка `/health`, `/health/db`, наличия 2909 упражнений и администратора.
 
-**SonarQube временно отложен:** `SONAR_TOKEN`/`SONAR_HOST_URL` не заданы,
-поэтому шаг сканирования пропускается с warning, а quality gate **не считается
-подтверждённым**. Чтобы Docker smoke не блокировался отложенным job `sonar`,
-job `docker` зависит от `contract` и `test`; job `sonar` остаётся в пайплайне
-и снова станет блокирующим после возврата секретов/строгого gate.
+**SonarQube:** `SONAR_TOKEN`/`SONAR_HOST_URL` не заданы, поэтому шаг
+сканирования пропускается с warning, а quality gate **не считается
+подтверждённым**. Job `docker` зависит от `contract` и `test`, чтобы Docker
+smoke не блокировался при отсутствии секретов; job `sonar` остаётся в пайплайне
+и станет блокирующим после настройки секретов и строгого gate.
 
 ## Деплой на Render
 

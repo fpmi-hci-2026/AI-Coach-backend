@@ -62,5 +62,27 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-coach-mcp
+    command: ["python", "-m", "mcp_server.server"]
+    environment:
+      PYTHONUNBUFFERED: "1"
+      APP_ENV: ${APP_ENV:-local}
+      DATABASE_URL: postgresql+pg8000://${POSTGRES_USER:-ai_coach}:${POSTGRES_PASSWORD:-ai_coach_dev}@db:5432/${POSTGRES_DB:-ai_coach}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      MCP_TRANSPORT: http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8001"
+      MCP_ACTOR: mcp-agent
+    ports:
+      - "8001:8001"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:

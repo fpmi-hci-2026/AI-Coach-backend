@@ -1,8 +1,9 @@
 # Инфраструктура AI Coach Backend
 
 Документ описывает контейнерное окружение, CI/CD и публикацию бэкенда.
-Актуализировано в ЛР7: добавлены auth/JWT/профиль/сброс пароля,
-rate limiting, `form-data` и каталог упражнений, тесты и инструкция по Render.
+Актуализировано в ЛР8: добавлены workouts/admin API, MCP-сервер на PostgreSQL,
+169 тестов (покрытие 97,24 %), сервис `mcp` в Docker Compose и развязка
+Docker smoke от отложенного SonarQube.
 
 ## Состав репозитория
 
@@ -10,20 +11,22 @@ rate limiting, `form-data` и каталог упражнений, тесты и
 | ---- | ---------- |
 | `app/` | FastAPI-приложение (config, db, models, schemas, services, api) |
 | `app/api/users.py` | регистрация, вход (JWT), `me`, профиль, восстановление пароля |
-| `app/api/workouts.py` | `GET /api/workouts/form-data` |
+| `app/api/workouts.py` | `form-data`, generate, feedback, replace, детали, история, статистика |
+| `app/api/admin.py` | CRUD справочников/настроек, пользователи, упражнения, аудит, статистика |
 | `app/api/exercises.py` | `GET /api/exercises`, `GET /api/exercises/{exerciseId}` |
 | `app/api/deps.py` | `get_current_user`, `require_admin` |
 | `app/core/rate_limit.py` | in-process лимитер `/api/users/*` (429) |
-| `app/schemas/`, `app/services/` | Pydantic-схемы и бизнес-логика |
+| `app/schemas/`, `app/services/` | Pydantic-схемы и бизнес-логика (recommender, workouts, admin, audit) |
+| `mcp_server/` | MCP-сервер на PostgreSQL (`core.py` + FastMCP `server.py`) |
 | `alembic/` | миграции Alembic (`0001_initial_schema` — 14 таблиц) |
 | `scripts/` | `import_csv.py`, `seed_db.py`, `docker_entrypoint.py`, `export_openapi.py` |
 | `data/` | `Dataset_features.csv` (2909 упражнений) |
-| `tests/` | тесты `pytest` (PostgreSQL, миграции, импорт, seed) |
-| `openapi/openapi.yaml` | замороженный контракт API |
+| `tests/` | тесты `pytest` (PostgreSQL, миграции, импорт, seed, workouts, admin, MCP) |
+| `openapi/openapi.yaml` | замороженный контракт API (31 путь / 44 операции) |
 | `db/` | эталонный SQL-файл схемы и справочных данных |
 | `api-tests/` | проверка контракта и smoke-тесты |
 | `Dockerfile` | образ бэкенда (миграции + seed + импорт при старте) |
-| `docker-compose.yml` | локальный запуск `api` и `db` |
+| `docker-compose.yml` | локальный запуск `api`, `db` и `mcp` |
 | `.github/workflows/ci.yml` | CI: контракт → тесты → SonarQube → Docker |
 | `.github/workflows/release.yml` | публикация образа в GHCR по тегу `v*` |
 | `render.yaml` | описание сервиса для Render.com |
@@ -65,6 +68,7 @@ docker compose up --build
 | ------ | ----- | ---- | ---------- |
 | `api` | локальная сборка `Dockerfile` | `8000` | FastAPI |
 | `db` | `postgres:16-alpine` | `5432` (`POSTGRES_PORT`) | PostgreSQL |
+| `mcp` | локальная сборка `Dockerfile` | `8001` | MCP-сервер (streamable-http, `/mcp`) |
 
 При старте контейнера `api` выполняется `scripts/docker_entrypoint.py`:
 `alembic upgrade head` → `scripts/seed_db.py` → `scripts/import_csv.py --if-empty`
@@ -87,10 +91,13 @@ volume `pgdata`.
 | `contract` | `openapi-spec-validator` + `python api-tests/validate_contract.py` |
 | `test` | PostgreSQL 16 сервис, `alembic upgrade head`, `pytest --cov=app --cov-fail-under=60`, артефакты `coverage-report` и `swagger-spec` |
 | `sonar` | `SonarSource/sonarqube-scan-action@v5`, `-Dsonar.qualitygate.wait=true` |
-| `docker` | `docker compose config`, `docker compose up -d --build --wait`, проверка `/health`, `/health/db`, 2909 упражнений и администратора, остановка стека |
+| `docker` | `docker compose config`, `docker compose up -d --build --wait` (api+db+mcp), проверка `/health`, `/health/db`, 2909 упражнений и администратора, остановка стека |
 
-Job `docker` зависит от `contract`, `test` и `sonar`: если контракт, тесты
-или quality gate упали, образ не собирается и стек не запускается.
+Job `docker` зависит от `contract` и `test`. Job `sonar` остаётся в пайплайне,
+но временно не блокирует Docker smoke, пока SonarQube отложен (нет секретов).
+При наличии `SONAR_TOKEN`/`SONAR_HOST_URL` сканирование выполняется с
+`sonar.qualitygate.wait=true`; **quality gate не считается подтверждённым,
+пока секреты не заданы**.
 
 ### SonarQube
 
@@ -104,7 +111,7 @@ Job `docker` зависит от `contract`, `test` и `sonar`: если кон�
 `sonar-project.properties` содержит `sonar.qualitygate.wait=true`, поэтому job
 завершается ошибкой при непройденном quality gate. Пока секрет `SONAR_TOKEN`
 не добавлен, шаг сканирования пропускается с предупреждением в логе job
-`sonar`; после добавления секретов quality gate блокирует сборку.
+`sonar`.
 
 ## Переменные окружения
 
@@ -118,6 +125,10 @@ Job `docker` зависит от `contract`, `test` и `sonar`: если кон�
 | `RATE_LIMIT_MAX_REQUESTS` | `20` | запросов на IP+путь за окно |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | размер окна в секундах |
 | `CORS_ORIGINS` | локальные origin | список origin через запятую (включает продовый домен web) |
+| `MCP_TRANSPORT` | `stdio` | транспорт MCP: `stdio` или `http` (streamable-http) |
+| `MCP_HOST` | `127.0.0.1` | адрес HTTP-транспорта MCP |
+| `MCP_PORT` | `8001` | порт HTTP-транспорта MCP (не конфликтует с API 8000) |
+| `MCP_ACTOR` | `mcp-agent` | имя актора в `agent_audit_log` |
 
 Доставка писем для сброса пароля в объём ЛР7 не входит: в local/dev сырой
 токен пишется в лог сервера (`app.services.users`) и не возвращается в
@@ -158,11 +169,12 @@ seed и импорт датасета.
 ## Дополнительные проверки
 
 - `python api-tests/validate_contract.py` — `paths=31 operations=44`,
-  замороженные правила без ошибок;
+  замороженные правила без ошибок (контракт в ЛР8 не изменялся);
 - `python -m openapi_spec_validator openapi/openapi.yaml` — OK;
-- `python -m pytest -q --cov=app --cov-fail-under=60` — 87 passed, покрытие
-  `app` 99,37 % (на временном PostgreSQL 17, порт 55432);
+- `python -m pytest -q --cov=app --cov-fail-under=60` — 169 passed, покрытие
+  `app` 97,24 % (на временном PostgreSQL 17, порт 55432);
 - `python -m alembic check` — «No new upgrade operations detected»;
-- новые таблицы/миграции в рамках ЛР7 не требовались (использованы
-  существующие `users`, `equipment`, `injuries`, `user_equipment`,
-  `user_injuries`, `exercises`, `password_reset_tokens`).
+- новые таблицы/миграции в рамках ЛР8 не требовались (использованы
+  существующие таблицы, `xai`/`safety` хранятся в `workout_history.plan_data`);
+- MCP проверен официальным Python MCP-клиентом (stdio и streamable-http) и
+  MCP Inspector CLI (`tools/list`); фактические проверки — в отчёте ЛР8.

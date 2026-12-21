@@ -23,8 +23,41 @@ IMPLEMENTED_OPERATIONS = {
     ("POST", "/api/users/password-reset", "requestPasswordReset"),
     ("POST", "/api/users/password-reset/confirm", "confirmPasswordReset"),
     ("GET", "/api/workouts/form-data", "getFormData"),
+    ("POST", "/api/workouts/generate", "generateWorkout"),
+    ("POST", "/api/workouts/feedback", "submitFeedback"),
+    ("POST", "/api/workouts/items/{workoutItemId}/replace", "replaceWorkoutItem"),
+    ("GET", "/api/workouts/history", "getWorkoutHistory"),
+    ("GET", "/api/workouts/stats", "getWorkoutStats"),
+    ("GET", "/api/workouts/{workoutId}", "getWorkoutById"),
     ("GET", "/api/exercises", "searchExercises"),
     ("GET", "/api/exercises/{exerciseId}", "getExerciseById"),
+    ("GET", "/api/admin/difficulty-words", "listDifficultyWords"),
+    ("POST", "/api/admin/difficulty-words", "createDifficultyWord"),
+    ("GET", "/api/admin/difficulty-words/{wordId}", "getDifficultyWord"),
+    ("PUT", "/api/admin/difficulty-words/{wordId}", "updateDifficultyWord"),
+    ("DELETE", "/api/admin/difficulty-words/{wordId}", "deleteDifficultyWord"),
+    ("GET", "/api/admin/injuries", "listInjuries"),
+    ("POST", "/api/admin/injuries", "createInjury"),
+    ("GET", "/api/admin/injuries/{injuryId}", "getInjury"),
+    ("PUT", "/api/admin/injuries/{injuryId}", "updateInjury"),
+    ("DELETE", "/api/admin/injuries/{injuryId}", "deleteInjury"),
+    ("GET", "/api/admin/equipment", "listEquipment"),
+    ("POST", "/api/admin/equipment", "createEquipment"),
+    ("GET", "/api/admin/equipment/{equipmentId}", "getEquipment"),
+    ("PUT", "/api/admin/equipment/{equipmentId}", "updateEquipment"),
+    ("DELETE", "/api/admin/equipment/{equipmentId}", "deleteEquipment"),
+    ("GET", "/api/admin/settings", "listSettings"),
+    ("POST", "/api/admin/settings", "createSettings"),
+    ("GET", "/api/admin/settings/{settingId}", "getSettings"),
+    ("PUT", "/api/admin/settings/{settingId}", "updateSettings"),
+    ("DELETE", "/api/admin/settings/{settingId}", "deleteSettings"),
+    ("GET", "/api/admin/users", "listUsers"),
+    ("GET", "/api/admin/users/{userId}", "getUser"),
+    ("PUT", "/api/admin/users/{userId}", "updateUserRole"),
+    ("GET", "/api/admin/exercises", "listAdminExercises"),
+    ("GET", "/api/admin/exercises/{exerciseId}", "getAdminExercise"),
+    ("GET", "/api/admin/audit-log", "listAuditLog"),
+    ("GET", "/api/admin/stats", "getAdminStats"),
 }
 
 HTTP_METHODS = {"get", "post", "put", "delete", "patch"}
@@ -68,6 +101,11 @@ def test_success_status_codes_match_contract() -> None:
     assert "200" in runtime_ops[("POST", "/api/users/password-reset/confirm")]["responses"]
     assert "200" in runtime_ops[("GET", "/api/exercises")]["responses"]
     assert "200" in runtime_ops[("GET", "/api/exercises/{exerciseId}")]["responses"]
+    assert "200" in runtime_ops[("POST", "/api/workouts/generate")]["responses"]
+    assert "201" in runtime_ops[("POST", "/api/admin/injuries")]["responses"]
+    assert "201" in runtime_ops[("POST", "/api/admin/equipment")]["responses"]
+    assert "201" in runtime_ops[("POST", "/api/admin/settings")]["responses"]
+    assert "201" in runtime_ops[("POST", "/api/admin/difficulty-words")]["responses"]
 
 
 def test_validate_contract_script_passes() -> None:

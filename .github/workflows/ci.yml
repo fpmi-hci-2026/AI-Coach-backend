@@ -136,7 +136,9 @@ jobs:
   docker:
     name: Сборка и smoke-проверка Docker
     runs-on: ubuntu-latest
-    needs: [contract, test, sonar]
+    # SonarQube временно отложен (нет секретов): job sonar остаётся в пайплайне
+    # и строг при наличии секретов, но не блокирует Docker smoke.
+    needs: [contract, test]
     steps:
       - uses: actions/checkout@v4
 

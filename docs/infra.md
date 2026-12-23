@@ -35,7 +35,7 @@ Docker smoke независимо от статуса SonarQube при отсу�
 ## Локальный запуск
 
 ```powershell
-cd "D:\Code\BSU\P4MI\Lab1\AI-Coach-backend"
+cd AI-Coach-backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

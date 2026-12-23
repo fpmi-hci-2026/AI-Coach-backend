@@ -50,7 +50,7 @@ OpenAPI (31 путь) — аккаунты/JWT/профиль/сброс пар�
 Требуется Python 3.11+ и PostgreSQL 16+ (или Docker).
 
 ```powershell
-cd "D:\Code\BSU\P4MI\Lab1\AI-Coach-backend"
+cd AI-Coach-backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

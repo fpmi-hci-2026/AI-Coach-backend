@@ -119,7 +119,7 @@ Swagger UI доступен по адресу <http://127.0.0.1:8000/docs> и т
 | `POST /api/users/password-reset` | публичный | Всегда `202`; для существующего email создаёт одноразовый токен TTL 30 мин (в БД — только SHA-256-хеш) | `202`, `422`, `429` |
 | `POST /api/users/password-reset/confirm` | публичный | `{token, new_password}`; токен одноразовый, проверяются срок и использование | `200`, `400`, `422`, `429` |
 | `GET /api/workouts/form-data` | публичный | `muscles` (17), `equipment` (12), `injuries` (3), `levels`, `types` (7) | `200`, `500` «База пуста» |
-| `GET /api/exercises` | публичный | `q`, `body_part`, `equipment`, `level`, `type`, `skip`, `limit`; заголовок `Content-Range` | `200`, `422` |
+| `GET /api/exercises` | публичный | `q`, `body_part`, `equipment`, `level`, `type`, `sort` (`title_asc`/`title_desc`/`id_asc`/`id_desc`), `skip`, `limit`; заголовок `Content-Range` | `200`, `422` |
 | `GET /api/exercises/{exerciseId}` | публичный | Карточка `Exercise` | `200`, `404`, `422` |
 | `GET /health`, `GET /health/db` | публичный | Живость сервиса и проверка PostgreSQL | `200` (у `/health/db` ещё `503`) |
 
@@ -361,9 +361,32 @@ smoke не блокировался при отсутствии секретов
 ## Деплой на Render
 
 `render.yaml` описывает web-сервис (Docker, plan free, region frankfurt,
-healthcheck `/health`, `autoDeploy: true`). Для реального облачного запуска
-нужны действия пользователя (аккаунт Render и секреты — локально не
-выполнялись, облачного URL пока нет):
+healthcheck `/health`, `autoDeploy: true`).
+
+Бэкенд задеплоен на Render: <https://ai-coach-backend-8im3.onrender.com>.
+Health-check'и `/health` и `/health/db` работают:
+
+- <https://ai-coach-backend-8im3.onrender.com/health>
+- <https://ai-coach-backend-8im3.onrender.com/health/db>
+
+MCP-сервер на Render не задеплоен: `render.yaml` содержит только web-сервис
+backend, а `mcp_server/` описан в документации как локальный сервис/Docker
+Compose (`mcp`, streamable-http на порту 8001).
+
+На бесплатном тарифе Render сервис может засыпать при простое, поэтому первый
+запрос после паузы может открываться дольше (холодный старт).
+
+При старте контейнер сам выполняет миграции, seed и импорт датасета
+(2909 упражнений). Переменные `DATABASE_URL`, `SEED_ADMIN_EMAIL`,
+`SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`, `CORS_ORIGINS`
+задаются в панели Render (`sync: false`), `SECRET_KEY` Render генерирует сам;
+`APP_ENV=production` и `RATE_LIMIT_*` уже заданы в `render.yaml`.
+
+Для web-фронтенда используется
+`NEXT_PUBLIC_API_URL=https://ai-coach-backend-8im3.onrender.com`; после деплоя
+web его домен нужно добавить в `CORS_ORIGINS` backend.
+
+### Первичная настройка Render (если сервис пересоздаётся)
 
 1. В Render: **New → Blueprint**, выбрать репозиторий `AI-Coach-backend`
    (файл `render.yaml` в корне).
@@ -373,14 +396,15 @@ healthcheck `/health`, `autoDeploy: true`). Для реального облач
    заменить префикс `postgresql://` на `postgresql+pg8000://`).
 3. Задать секретные переменные (`sync: false`): `SEED_ADMIN_EMAIL`,
    `SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL`, `SEED_USER_PASSWORD`,
-   `CORS_ORIGINS` (через запятую: локальные origin для проверки и продовый
-   домен web после его деплоя). `SECRET_KEY` Render сгенерирует сам;
-   `APP_ENV=production` и `RATE_LIMIT_*` уже заданы в `render.yaml`.
+   `CORS_ORIGINS` (через запятую: локальные origin для проверки и домен web).
+   `SECRET_KEY` Render сгенерирует сам; `APP_ENV=production` и
+   `RATE_LIMIT_*` уже заданы в `render.yaml`.
 4. Задеплоить; при старте контейнер сам выполнит миграции, seed и импорт
-   2909 упражнений. Проверить `https://<service>.onrender.com/health`,
-   `/health/db`, `/api/workouts/form-data` и `/docs`.
-5. После появления URL backend передать его для `NEXT_PUBLIC_API_URL`
-   web, а после деплоя web добавить домен web в `CORS_ORIGINS` backend.
+   2909 упражнений. Проверить
+   `https://ai-coach-backend-8im3.onrender.com/health`,
+   `https://ai-coach-backend-8im3.onrender.com/health/db`,
+   `https://ai-coach-backend-8im3.onrender.com/api/workouts/form-data` и
+   `https://ai-coach-backend-8im3.onrender.com/docs`.
 
 Секреты в репозиторий не коммитятся.
 

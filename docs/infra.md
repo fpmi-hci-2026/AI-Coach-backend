@@ -148,10 +148,22 @@ healthcheck: `/health`). Переменные `DATABASE_URL`, `SEED_*_PASSWORD`,
 и `RATE_LIMIT_*` заданы явно. При старте контейнер сам применяет миграции,
 seed и импорт датасета.
 
-### Как задеплоить на Render (действия пользователя)
+### Состояние деплоя на Render
 
-Локально облачный деплой не выполнялся: нужны аккаунт Render и секретные
-переменные. Пошагово:
+Бэкенд задеплоен на Render: <https://ai-coach-backend-8im3.onrender.com>.
+Health-check'и `/health` и `/health/db` работают:
+
+- <https://ai-coach-backend-8im3.onrender.com/health>
+- <https://ai-coach-backend-8im3.onrender.com/health/db>
+
+MCP-сервер на Render не задеплоен: `render.yaml` содержит только web-сервис
+`ai-coach-backend`, а `mcp_server/` запускается локально или в Docker Compose
+отдельным сервисом `mcp` (streamable-http, порт 8001).
+
+На бесплатном тарифе Render сервис может засыпать при простое; первый запрос
+после паузы может быть медленнее (холодный старт).
+
+### Как задеплоить на Render (если сервис пересоздаётся)
 
 1. **New → Blueprint** → выбрать `fpmi-hci-2026/AI-Coach-backend`, Render
    прочитает `render.yaml`.
@@ -161,10 +173,13 @@ seed и импорт датасета.
    `SEED_USER_PASSWORD`, `CORS_ORIGINS` (локальные origin + домен web после
    его деплоя). `SECRET_KEY` генерируется Render.
 4. Дождаться деплоя и проверить:
-   `GET https://<service>.onrender.com/health`,
-   `GET /health/db`, `GET /api/workouts/form-data`, `GET /docs`.
-5. Передать публичный URL backend (для `NEXT_PUBLIC_API_URL`) и после деплоя
-   web добавить его домен в `CORS_ORIGINS`, затем передеплоить backend.
+   `GET https://ai-coach-backend-8im3.onrender.com/health`,
+   `GET https://ai-coach-backend-8im3.onrender.com/health/db`,
+   `GET https://ai-coach-backend-8im3.onrender.com/api/workouts/form-data`,
+   `GET https://ai-coach-backend-8im3.onrender.com/docs`.
+5. Для web-фронтенда указать
+   `NEXT_PUBLIC_API_URL=https://ai-coach-backend-8im3.onrender.com`; после
+   деплоя web добавить его домен в `CORS_ORIGINS`, затем передеплоить backend.
 
 ## Дополнительные проверки
 

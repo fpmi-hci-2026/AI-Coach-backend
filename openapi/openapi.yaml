@@ -716,6 +716,7 @@ paths:
         - $ref: "#/components/parameters/EquipmentFilter"
         - $ref: "#/components/parameters/LevelFilter"
         - $ref: "#/components/parameters/TypeFilter"
+        - $ref: "#/components/parameters/ExerciseSort"
         - $ref: "#/components/parameters/Skip"
         - $ref: "#/components/parameters/Limit"
       responses:
@@ -1582,6 +1583,17 @@ components:
       schema:
         type: string
         example: Strength
+    ExerciseSort:
+      name: sort
+      in: query
+      required: false
+      description: >
+        Порядок сортировки: title_asc/title_desc — по названию упражнения без
+        учёта регистра (lower(title)), при равных названиях — по возрастанию id;
+        id_asc/id_desc — по id. Если параметр не передан — по возрастанию id.
+      schema:
+        type: string
+        enum: [title_asc, title_desc, id_asc, id_desc]
     AuditAction:
       name: action
       in: query

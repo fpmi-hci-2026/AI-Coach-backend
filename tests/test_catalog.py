@@ -174,6 +174,219 @@ def test_exercises_invalid_query_returns_422(client, params) -> None:
     assert "detail" in response.json()
 
 
+@pytest.mark.parametrize(
+    "bad_sort",
+    ["title", "asc", "TITLE_ASC", "id_asc ", "", "title_asc;drop table exercises"],
+)
+def test_exercises_invalid_sort_returns_422(client, bad_sort) -> None:
+    response = client.get("/api/exercises", params={"sort": bad_sort})
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any(error.get("loc") == ["query", "sort"] for error in detail)
+
+
+def test_exercises_default_order_matches_id_asc(client) -> None:
+    default = client.get("/api/exercises", params={"limit": 100})
+    explicit = client.get("/api/exercises", params={"sort": "id_asc", "limit": 100})
+
+    assert default.status_code == 200
+    assert explicit.status_code == 200
+    assert default.headers["Content-Range"] == "exercises 0-99/2909"
+    assert explicit.headers["Content-Range"] == "exercises 0-99/2909"
+    assert default.json() == explicit.json()
+    ids = [item["id"] for item in default.json()]
+    assert ids == sorted(ids)
+
+
+SORT_ORDERS = {
+    "title_asc": (func.lower(Exercise.title).asc(), Exercise.id.asc()),
+    "title_desc": (func.lower(Exercise.title).desc(), Exercise.id.asc()),
+    "id_asc": (Exercise.id.asc(),),
+    "id_desc": (Exercise.id.desc(),),
+}
+
+
+@pytest.mark.parametrize("sort", ["title_asc", "title_desc", "id_asc", "id_desc"])
+def test_exercises_sort_modes_match_database(client, session_factory, sort) -> None:
+    response = client.get("/api/exercises", params={"sort": sort, "limit": 50})
+    assert response.status_code == 200
+    assert response.headers["Content-Range"] == "exercises 0-49/2909"
+    body = response.json()
+    assert len(body) == 50
+
+    with session_factory() as session:
+        expected_ids = list(
+            session.scalars(
+                select(Exercise.id).order_by(*SORT_ORDERS[sort]).limit(50)
+            ).all()
+        )
+    assert [item["id"] for item in body] == expected_ids
+
+    titles = [item["title"].lower() for item in body]
+    if sort == "title_asc":
+        assert titles == sorted(titles)
+    elif sort == "title_desc":
+        assert titles == sorted(titles, reverse=True)
+    elif sort == "id_asc":
+        assert [item["id"] for item in body] == sorted(item["id"] for item in body)
+    else:
+        assert [item["id"] for item in body] == sorted(
+            (item["id"] for item in body), reverse=True
+        )
+
+
+def test_exercises_sort_title_case_insensitive_and_tie_breaker(
+    client, session_factory
+) -> None:
+    prefix = f"SortTie{uuid.uuid4().hex[:8]}"
+    created_ids: list[int] = []
+    try:
+        with session_factory() as session:
+            exercises = [
+                Exercise(
+                    title=f"{prefix} ZETA",
+                    desc=None,
+                    body_part="Chest",
+                    equipment="Body Only",
+                    level="Beginner",
+                    type="Strength",
+                    is_compound=0,
+                    features={},
+                ),
+                Exercise(
+                    title=f"{prefix} alpha",
+                    desc=None,
+                    body_part="Chest",
+                    equipment="Body Only",
+                    level="Beginner",
+                    type="Strength",
+                    is_compound=0,
+                    features={},
+                ),
+                Exercise(
+                    title=f"{prefix} Tie",
+                    desc=None,
+                    body_part="Chest",
+                    equipment="Body Only",
+                    level="Beginner",
+                    type="Strength",
+                    is_compound=0,
+                    features={},
+                ),
+                Exercise(
+                    title=f"{prefix} TIE",
+                    desc=None,
+                    body_part="Chest",
+                    equipment="Body Only",
+                    level="Beginner",
+                    type="Strength",
+                    is_compound=0,
+                    features={},
+                ),
+            ]
+            session.add_all(exercises)
+            session.commit()
+            created_ids = [item.id for item in exercises]
+
+        zeta_id, alpha_id, tie_mixed_id, tie_upper_id = created_ids
+
+        asc = client.get(
+            "/api/exercises", params={"q": prefix, "sort": "title_asc"}
+        )
+        assert asc.status_code == 200
+        assert asc.headers["Content-Range"] == "exercises 0-3/4"
+        assert [item["id"] for item in asc.json()] == [
+            alpha_id,
+            tie_mixed_id,
+            tie_upper_id,
+            zeta_id,
+        ]
+
+        desc = client.get(
+            "/api/exercises", params={"q": prefix, "sort": "title_desc"}
+        )
+        assert desc.status_code == 200
+        assert desc.headers["Content-Range"] == "exercises 0-3/4"
+        assert [item["id"] for item in desc.json()] == [
+            zeta_id,
+            tie_mixed_id,
+            tie_upper_id,
+            alpha_id,
+        ]
+    finally:
+        with session_factory() as session:
+            for exercise_id in created_ids:
+                exercise = session.get(Exercise, exercise_id)
+                if exercise is not None:
+                    session.delete(exercise)
+            session.commit()
+
+
+def test_exercises_sort_with_filters_and_pagination(client, session_factory) -> None:
+    with session_factory() as session:
+        filters = (
+            Exercise.title.ilike("%press%"),
+            Exercise.body_part == "Chest",
+            Exercise.level == "Beginner",
+        )
+        total = int(
+            session.scalar(
+                select(func.count()).select_from(Exercise).where(*filters)
+            )
+            or 0
+        )
+        assert total > 15
+        expected_ids = list(
+            session.scalars(
+                select(Exercise.id)
+                .where(*filters)
+                .order_by(func.lower(Exercise.title).desc(), Exercise.id.asc())
+                .offset(5)
+                .limit(10)
+            ).all()
+        )
+
+    response = client.get(
+        "/api/exercises",
+        params={
+            "q": "press",
+            "body_part": "Chest",
+            "level": "Beginner",
+            "sort": "title_desc",
+            "skip": 5,
+            "limit": 10,
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body] == expected_ids
+    assert (
+        response.headers["Content-Range"]
+        == f"exercises 5-{5 + len(expected_ids) - 1}/{total}"
+    )
+    assert all(
+        item["body_part"] == "Chest"
+        and item["level"] == "Beginner"
+        and "press" in item["title"].lower()
+        for item in body
+    )
+
+    beyond = client.get(
+        "/api/exercises",
+        params={
+            "q": "press",
+            "body_part": "Chest",
+            "level": "Beginner",
+            "sort": "title_desc",
+            "skip": total,
+            "limit": 10,
+        },
+    )
+    assert beyond.status_code == 200
+    assert beyond.json() == []
+    assert beyond.headers["Content-Range"] == f"exercises */{total}"
+
+
 def test_exercises_search_case_insensitive(client) -> None:
     lower = client.get("/api/exercises", params={"q": "press", "limit": 100})
     upper = client.get("/api/exercises", params={"q": "PRESS", "limit": 100})

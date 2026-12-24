@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -9,6 +11,7 @@ from app.models import Equipment, Exercise, Injury
 from app.schemas.catalog import FormData
 
 ALLOWED_LEVELS: tuple[str, ...] = ("Beginner", "Intermediate", "Expert")
+SortOption = Literal["title_asc", "title_desc", "id_asc", "id_desc"]
 
 
 class CatalogEmptyError(RuntimeError):
@@ -45,12 +48,14 @@ def search_exercises(
     equipment: str | None = None,
     level: str | None = None,
     type_: str | None = None,
+    sort: SortOption | None = None,
     skip: int = 0,
     limit: int = 50,
 ) -> tuple[list[Exercise], int]:
     """Ищет упражнения по подстроке названия и точным фильтрам.
 
     Возвращает (элементы страницы, общее количество подходящих записей).
+    Без ``sort`` сохраняется прежний порядок — по возрастанию ``id``.
     """
     filters = []
     if q is not None:
@@ -67,13 +72,24 @@ def search_exercises(
     if type_:
         filters.append(Exercise.type == type_)
 
+    if sort is None or sort == "id_asc":
+        order_by = (Exercise.id.asc(),)
+    elif sort == "id_desc":
+        order_by = (Exercise.id.desc(),)
+    elif sort == "title_asc":
+        order_by = (func.lower(Exercise.title).asc(), Exercise.id.asc())
+    elif sort == "title_desc":
+        order_by = (func.lower(Exercise.title).desc(), Exercise.id.asc())
+    else:
+        raise ValueError(f"Unsupported sort option: {sort!r}")
+
     total = (
         session.scalar(select(func.count()).select_from(Exercise).where(*filters)) or 0
     )
     stmt = (
         select(Exercise)
         .where(*filters)
-        .order_by(Exercise.id)
+        .order_by(*order_by)
         .offset(skip)
         .limit(limit)
     )
